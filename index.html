@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spotify QR</title>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #121212;
+      color: #fff;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #app {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2rem;
+      padding: 2rem 1rem;
+      width: 100%;
+      max-width: 400px;
+    }
+    #logo { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .app-label { font-size: 12px; color: #888; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 500; }
+    #scanner-area {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 16px;
+      overflow: hidden;
+      position: relative;
+      border: 1px solid #333;
+      background: #000;
+      display: none;
+    }
+    #scanner-area video { width: 100%; height: 100%; object-fit: cover; }
+    #scanner-area canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .overlay-corners { position: absolute; inset: 0; pointer-events: none; }
+    .corner { position: absolute; width: 28px; height: 28px; border-color: #1DB954; border-style: solid; }
+    .corner.tl { top: 16px; left: 16px; border-width: 3px 0 0 3px; border-radius: 4px 0 0 0; }
+    .corner.tr { top: 16px; right: 16px; border-width: 3px 3px 0 0; border-radius: 0 4px 0 0; }
+    .corner.bl { bottom: 16px; left: 16px; border-width: 0 0 3px 3px; border-radius: 0 0 0 4px; }
+    .corner.br { bottom: 16px; right: 16px; border-width: 0 3px 3px 0; border-radius: 0 0 4px 0; }
+    .scan-line {
+      position: absolute; left: 16px; right: 16px; height: 2px;
+      background: linear-gradient(90deg, transparent, #1DB954, transparent);
+      animation: scan 2s linear infinite; top: 16px;
+    }
+    @keyframes scan {
+      0% { top: 16px; opacity: 1; }
+      90% { opacity: 1; }
+      100% { top: calc(100% - 16px); opacity: 0; }
+    }
+    #playing-ring { display: none; flex-direction: column; align-items: center; gap: 16px; }
+    .ring {
+      width: 80px; height: 80px; border-radius: 50%;
+      border: 3px solid #333; border-top-color: #1DB954;
+      animation: spin 1s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #scan-btn {
+      background: #1DB954; color: #000; border: none;
+      border-radius: 999px; padding: 14px 36px;
+      font-size: 15px; font-weight: 600; cursor: pointer;
+      transition: transform 0.1s, opacity 0.1s;
+    }
+    #scan-btn:hover { opacity: 0.9; }
+    #scan-btn:active { transform: scale(0.97); }
+    #scan-btn:disabled { opacity: 0.5; cursor: default; }
+    #stop-btn {
+      background: none; border: 1px solid #444;
+      border-radius: 999px; padding: 8px 24px;
+      font-size: 13px; color: #aaa; cursor: pointer;
+    }
+    #stop-btn:hover { background: #222; }
+    #status { font-size: 14px; color: #888; text-align: center; min-height: 20px; }
+    #status.error { color: #e05555; }
+    details summary {
+      font-size: 13px; color: #555; cursor: pointer;
+      text-align: center; list-style: none; padding: 4px;
+    }
+    details summary:hover { color: #888; }
+    #manual-form { display: flex; gap: 8px; margin-top: 12px; }
+    #manual-input {
+      flex: 1; border: 1px solid #333; border-radius: 8px;
+      padding: 8px 12px; font-size: 13px;
+      background: #1e1e1e; color: #fff;
+    }
+    #manual-go {
+      background: #1DB954; color: #000; border: none;
+      border-radius: 8px; padding: 8px 16px;
+      font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <div id="logo">
+    <svg width="72" height="72" viewBox="0 0 72 72" fill="none">
+      <circle cx="36" cy="36" r="36" fill="#1DB954"/>
+      <path d="M20 46 Q36 36 52 46" stroke="white" stroke-width="4" stroke-linecap="round" fill="none"/>
+      <path d="M23 36 Q36 27 49 36" stroke="white" stroke-width="4" stroke-linecap="round" fill="none"/>
+      <path d="M26 26 Q36 19 46 26" stroke="white" stroke-width="4" stroke-linecap="round" fill="none"/>
+    </svg>
+    <span class="app-label">Spotify QR</span>
+  </div>
+
+  <div id="scanner-area">
+    <video id="video" playsinline muted></video>
+    <canvas id="canvas"></canvas>
+    <div class="overlay-corners">
+      <div class="corner tl"></div>
+      <div class="corner tr"></div>
+      <div class="corner bl"></div>
+      <div class="corner br"></div>
+      <div class="scan-line"></div>
+    </div>
+  </div>
+
+  <div id="playing-ring">
+    <div class="ring"></div>
+    <button id="stop-btn">Scan again</button>
+  </div>
+
+  <button id="scan-btn">Scan Spotify QR</button>
+  <p id="status"></p>
+
+  <details style="width:100%">
+    <summary>Paste a link instead</summary>
+    <div id="manual-form">
+      <input id="manual-input" type="url" placeholder="https://open.spotify.com/..." />
+      <button id="manual-go">Play</button>
+    </div>
+  </details>
+</div>
+
+<script>
+  const scanBtn = document.getElementById('scan-btn');
+  const stopBtn = document.getElementById('stop-btn');
+  const statusEl = document.getElementById('status');
+  const scannerArea = document.getElementById('scanner-area');
+  const videoEl = document.getElementById('video');
+  const canvasEl = document.getElementById('canvas');
+  const playingRing = document.getElementById('playing-ring');
+  const manualInput = document.getElementById('manual-input');
+  const manualGo = document.getElementById('manual-go');
+  const ctx = canvasEl.getContext('2d');
+
+  let stream = null, animFrame = null, scanning = false;
+
+  function isSpotifyUrl(url) {
+    return url.startsWith('https://open.spotify.com/') ||
+           url.startsWith('http://open.spotify.com/') ||
+           url.startsWith('https://spotify.link/') ||
+           url.startsWith('spotify:');
+  }
+
+  function toSpotifyUri(url) {
+    if (url.startsWith('spotify:')) return url;
+    if (url.includes('spotify.link')) return url;
+    try {
+      const u = new URL(url);
+      return 'spotify:' + u.pathname.replace(/^\//, '').replace(/\//g, ':');
+    } catch { return url; }
+  }
+
+  function openSpotify(url) {
+    stopScan(); showPlaying();
+    window.location.href = toSpotifyUri(url);
+    setTimeout(() => window.open(url, '_blank'), 800);
+  }
+
+  function setStatus(msg, err = false) {
+    statusEl.textContent = msg;
+    statusEl.className = err ? 'error' : '';
+  }
+
+  function showPlaying() {
+    scanBtn.style.display = 'none';
+    playingRing.style.display = 'flex';
+    scannerArea.style.display = 'none';
+    setStatus('');
+  }
+
+  function resetUI() {
+    scanBtn.style.display = '';
+    playingRing.style.display = 'none';
+    scannerArea.style.display = 'none';
+    setStatus('');
+  }
+
+  function stopScan() {
+    scanning = false;
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    scannerArea.style.display = 'none';
+    scanBtn.disabled = false;
+  }
+
+  function tick() {
+    if (!scanning) return;
+    if (videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+      canvasEl.width = videoEl.videoWidth;
+      canvasEl.height = videoEl.videoHeight;
+      ctx.drawImage(videoEl, 0, 0);
+      const img = ctx.getImageData(0, 0, canvasEl.width, canvasEl.height);
+      const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+      if (code) {
+        const val = code.data.trim();
+        if (isSpotifyUrl(val)) { openSpotify(val); return; }
+        else setStatus('Not a Spotify link — try again', true);
+      }
+    }
+    animFrame = requestAnimationFrame(tick);
+  }
+
+  async function startScan() {
+    resetUI(); scanBtn.disabled = true;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } }
+      });
+      videoEl.srcObject = stream;
+      await videoEl.play();
+      scannerArea.style.display = 'block';
+      scanning = true;
+      animFrame = requestAnimationFrame(tick);
+      setStatus('Point at a Spotify QR code');
+    } catch (e) {
+      scanBtn.disabled = false;
+      setStatus(e.name === 'NotAllowedError'
+        ? 'Camera access denied — use the paste option below'
+        : 'Camera unavailable — use the paste option below', true);
+    }
+  }
+
+  scanBtn.addEventListener('click', startScan);
+  stopBtn.addEventListener('click', () => { stopScan(); resetUI(); });
+  manualGo.addEventListener('click', () => {
+    const val = manualInput.value.trim();
+    if (val && isSpotifyUrl(val)) openSpotify(val);
+    else setStatus('Not a Spotify link', true);
+  });
+  manualInput.addEventListener('keydown', e => { if (e.key === 'Enter') manualGo.click(); });
+</script>
+</body>
+</html>
